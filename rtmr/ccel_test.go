@@ -17,10 +17,12 @@ package rtmr
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/go-tdx-guest/abi"
 	tdxpb "github.com/google/go-tdx-guest/proto/tdx"
+	tdxtest "github.com/google/go-tdx-guest/testing"
 )
 
 func TestReplayCcelWithTdQuote(t *testing.T) {
@@ -50,6 +52,38 @@ func TestReplayCcelWithTdQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(ccel)
+}
+
+func TestParseCcelWithTdQuoteRejectsMismatchedRTMR(t *testing.T) {
+	ccelBytes, err := os.ReadFile("../testing/testdata/ccel/ccel_data.dat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tableBytes, err := os.ReadFile("../testing/testdata/ccel/ccel_table.dat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := tdxtest.NewQuoteSigner()
+	if err != nil {
+		t.Fatalf("NewQuoteSigner() failed: %v", err)
+	}
+	quote, err := signer.SignQuoteV4(func(body *tdxpb.TDQuoteBody) {
+		body.ReportData = make([]byte, abi.ReportDataSize)
+		body.Rtmrs = [][]byte{
+			make([]byte, abi.RtmrSize),
+			make([]byte, abi.RtmrSize),
+			make([]byte, abi.RtmrSize),
+			make([]byte, abi.RtmrSize),
+		}
+	})
+	if err != nil {
+		t.Fatalf("SignQuoteV4() failed: %v", err)
+	}
+	opts := TdxDefaultOpts(make([]byte, abi.ReportDataSize))
+	opts.Verification.TrustedRoots = signer.TrustedRoots()
+	if _, err := ParseCcelWithTdQuote(ccelBytes, tableBytes, quote, &opts); err == nil || !strings.Contains(err.Error(), "replay") {
+		t.Fatalf("ParseCcelWithTdQuote() error = %v, want replay mismatch", err)
+	}
 }
 
 func TestGetRtmrsFromTdQuote(t *testing.T) {
